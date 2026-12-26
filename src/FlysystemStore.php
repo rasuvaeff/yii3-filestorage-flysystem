@@ -673,7 +673,7 @@ final readonly class FlysystemStore implements
      *
      * @return non-empty-string
      */
-    private static function cursorKey(StoredObject|QuarantinedObject $entry): string
+    private function cursorKey(StoredObject|QuarantinedObject $entry): string
     {
         return $entry instanceof StoredObject ? $entry->id->relativePath : $entry->token;
     }
@@ -708,7 +708,7 @@ final readonly class FlysystemStore implements
             while ($entries->valid()) {
                 $entry = $entries->current();
                 \assert($entry !== null);
-                $key = self::cursorKey($entry);
+                $key = $this->cursorKey($entry);
                 $continuation->park($entries, $key);
 
                 yield $entry;
@@ -880,13 +880,32 @@ final readonly class FlysystemStore implements
     }
 
     /**
-     * Neither the quarantine nor a hidden path (a segment starting with `.`).
+     * Neither the quarantine nor a hidden path (a segment starting with `.`),
+     * nor a key this store could not have written.
      */
     private function listable(string $path): bool
     {
         return !$this->isQuarantined($path)
             && !str_starts_with($path, '.')
-            && !str_contains($path, '/.');
+            && !str_contains($path, '/.')
+            && $this->isAddressable($path);
+    }
+
+    /**
+     * Whether a key can be the path of an object at all. A bucket takes names
+     * core's paths never have — a backslash, for one — and whoever wrote them,
+     * it was not this store. Listing one used to throw from the middle of the
+     * walk and end `gc --orphans` on every run.
+     */
+    private function isAddressable(string $path): bool
+    {
+        try {
+            new StoredObjectId($path);
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -1014,7 +1033,11 @@ final readonly class FlysystemStore implements
             }
 
             foreach ($this->filesystem->listContents($set->path, true) as $attributes) {
-                if ($attributes instanceof FileAttributes && !$this->isQuarantined($attributes->path())) {
+                if (
+                    $attributes instanceof FileAttributes
+                    && !$this->isQuarantined($attributes->path())
+                    && $this->isAddressable($attributes->path())
+                ) {
                     $members[] = (new StoredObjectId($attributes->path()))->relativePath;
                 }
             }

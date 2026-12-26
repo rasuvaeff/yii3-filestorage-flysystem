@@ -218,8 +218,14 @@ unassigned variable, which is also null.
   root (its "directory" is itself). `FlatSiblingLayout`: one **shallow**
   listing of the directory — a deep one would walk every subdirectory to find
   nothing (`everyListingIsAsNarrowAsTheLayoutAllows` pins this).
-- No `DerivativeAwareStoreInterface`: its `writeDerivative()` demands a
-  mid-write cap this store cannot enforce (golden rule 3). `-images` therefore
+- **A key that cannot be a `StoredObjectId` is never listed** (`isAddressable()`):
+  a bucket takes names core's paths never have, and one of them used to end
+  `gc --orphans` on every run. The rule is core's grammar itself, not a copy of
+  it, so a stricter grammar needs no change here.
+- No `DerivativeAwareStoreInterface`: a rendition could not be published
+  atomically on every adapter, and core's `temporaryDerivativeUrl()` takes no
+  delivery options, so a presigned rendition URL could not carry them.
+  `-images` therefore
   cannot target a Flysystem store; the layout only governs `delete()` and the
   quarantine set here.
 - **Byte caps cannot be enforced mid-write here.** Checked before, verified

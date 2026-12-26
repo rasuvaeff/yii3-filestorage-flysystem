@@ -5,16 +5,20 @@ declare(strict_types=1);
 namespace Rasuvaeff\Yii3FilestorageFlysystem\Tests;
 
 use DateTimeImmutable;
+use League\Flysystem\Config;
 use League\Flysystem\Filesystem;
 use Rasuvaeff\Yii3Filestorage\Exception\StoreException;
+use Rasuvaeff\Yii3Filestorage\Store\Layout\ObjectSet;
 use Rasuvaeff\Yii3Filestorage\Store\QuarantinedObject;
 use Rasuvaeff\Yii3Filestorage\Store\StoredObject;
+use Rasuvaeff\Yii3Filestorage\Store\StoredObjectId;
 use Rasuvaeff\Yii3FilestorageFlysystem\FlysystemStore;
 use Rasuvaeff\Yii3FilestorageFlysystem\Listing\Continuation;
 use Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support\CountingAdapter;
 use Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support\Fixtures;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataProvider;
 use Testo\Expect;
 use Testo\Test;
 
@@ -83,6 +87,52 @@ final class FlysystemStoreListingTest
         Expect::exception(StoreException::class)->withMessageContaining('"g/a/original.txt" after "g/b/original.txt"');
 
         iterator_to_array($store->objects('g/c/original.txt'), preserve_keys: false);
+    }
+
+    /**
+     * A bucket takes keys core's paths never have. Such a key is somebody
+     * else's: listing it threw from the middle of the walk, and `gc --orphans`
+     * ended there on every run.
+     */
+    #[DataProvider('orderingProvider')]
+    public function aKeyThatCannotBeAPathIsPassedOver(bool $ordered): void
+    {
+        $adapter = new CountingAdapter(sorted: $ordered);
+        // Past Filesystem on purpose: it would normalise the name.
+        foreach (['banners/a\\b.png', 'docs/key/original.txt', "docs/nul\0/x.txt", 'z/last.txt'] as $path) {
+            $adapter->write($path, 'x', new Config());
+        }
+        $store = new FlysystemStore('flysystem', new Filesystem($adapter), Fixtures::factory(), orderedListing: $ordered);
+
+        Assert::same($this->paths($store->objects()), ['docs/key/original.txt', 'z/last.txt']);
+    }
+
+    public static function orderingProvider(): iterable
+    {
+        yield 'sorted here' => [false];
+        yield 'streamed in the order declared' => [true];
+    }
+
+    /**
+     * The same key inside the directory of a file: the file's own objects are
+     * quarantined, the foreign one stays where it is.
+     */
+    public function aKeyThatCannotBeAPathDoesNotStopTheQuarantineOfItsNeighbours(): void
+    {
+        $adapter = new CountingAdapter(sorted: false);
+        foreach (['docs/key/a\\b.png', 'docs/key/original.txt', 'docs/key/thumb.webp'] as $path) {
+            $adapter->write($path, 'x', new Config());
+        }
+        $store = new FlysystemStore('flysystem', new Filesystem($adapter), Fixtures::factory(), quarantinePrefix: self::PREFIX);
+
+        $entry = $store->quarantine(ObjectSet::tree(new StoredObjectId('docs/key')), new DateTimeImmutable('@1764237600'));
+
+        Assert::same(
+            array_map(static fn(StoredObjectId $object): string => $object->relativePath, $entry?->objects ?? []),
+            ['docs/key/original.txt', 'docs/key/thumb.webp'],
+        );
+        Assert::true($adapter->fileExists('docs/key/a\\b.png'));
+        Assert::false($adapter->fileExists('docs/key/original.txt'));
     }
 
     /**

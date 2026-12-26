@@ -170,6 +170,8 @@ first key out of order ends the pass with a `StoreException`
 The bucket belongs to the store. Anything under it that is not a store object —
 another application's files — is inventory to `gc --orphans`; give the store a
 bucket of its own, or a prefix of one (`AwsS3V3Adapter`'s `$prefix` argument).
+Only hidden keys (a segment starting with `.`) and keys core's paths never have
+(a backslash in the name) are passed over.
 
 **The quarantine prefix.** A path whose first segment starts with `.` or `_`
 (`.quarantine`, `_trash/gc`). Group and scope names start with a letter or digit,
