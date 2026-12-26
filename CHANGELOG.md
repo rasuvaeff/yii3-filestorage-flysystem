@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- **Fixed:** a key core's paths never have — a backslash in the name, for one, which any other writer of the bucket can create — ended `gc --orphans` on every run with an `InvalidArgumentException`, and made the directory it lay in impossible to quarantine. The inventory and the quarantine pass over it now; it stays where it is.
+
 ## 0.5.0 — 2026-11-28
 
 Pre-1.0 review fixes (#20).
