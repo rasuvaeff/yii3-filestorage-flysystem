@@ -57,7 +57,7 @@ return [
         );
 
         if ($paths !== null) {
-            LayoutCompatibility::assertPaths($paths, $store, $streamFactory);
+            LayoutCompatibility::assertPaths($paths, $store);
         }
 
         return $store;

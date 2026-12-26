@@ -105,7 +105,7 @@ new FlysystemContentAddressableStore(
     AdapterSemantics $semantics,
 );
 
-$result = $store->putIfAbsent($upload, $storedObjectId, $maxBytes);
+$result = $store->putIfAbsent($upload, $storedObjectId, $mediaType, $maxBytes); // $mediaType becomes ContentType by write()'s rule, on the first write
 // created: true  → bytes published (advisory: concurrent writers may all get true)
 // created: false → bytes were already there, length verified
 ```

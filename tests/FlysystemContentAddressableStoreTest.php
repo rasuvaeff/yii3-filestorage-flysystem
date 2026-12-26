@@ -250,7 +250,7 @@ final class FlysystemContentAddressableStoreTest
         Assert::null($store->quarantineProblem());
 
         $entry = $store->quarantine(
-            ObjectSet::siblings('blobs/ab/cd', 'abc'),
+            ObjectSet::fileWithDerivatives('blobs/ab/cd', 'abc', 'jpg'),
             new DateTimeImmutable('@1700000000'),
         );
         \assert($entry instanceof QuarantinedObject);
@@ -265,7 +265,7 @@ final class FlysystemContentAddressableStoreTest
         $store->restore($entry);
         Assert::same($this->filesystem->read('blobs/ab/cd/abc.jpg'), 'x');
 
-        $again = $store->quarantine(ObjectSet::siblings('blobs/ab/cd', 'abc'), new DateTimeImmutable());
+        $again = $store->quarantine(ObjectSet::fileWithDerivatives('blobs/ab/cd', 'abc', 'jpg'), new DateTimeImmutable());
         \assert($again instanceof QuarantinedObject);
         $store->purge($again);
         Assert::false($this->filesystem->fileExists('blobs/ab/cd/abc.jpg'));

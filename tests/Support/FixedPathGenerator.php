@@ -6,7 +6,6 @@ namespace Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support;
 
 use Override;
 use Rasuvaeff\Yii3Filestorage\Path\PathGeneratorInterface;
-use Rasuvaeff\Yii3Filestorage\Upload;
 
 /**
  * A generator that returns the same path twice, which the real ones never do.
@@ -22,7 +21,7 @@ final readonly class FixedPathGenerator implements PathGeneratorInterface
     public function __construct(private string $path) {}
 
     #[Override]
-    public function generate(string $groupName, Upload $upload, ?string $mediaType): string
+    public function generate(string $groupName, ?string $mediaType): string
     {
         return $this->path;
     }

@@ -246,7 +246,8 @@ detected media type as the object's `ContentType`, which is what a public URL
 serves (a malformed one is not stored at all) — except a scriptable type (HTML, SVG, XML, script): core gives those
 the inert `.bin` key, and the object keeps the type of that key,
 `application/octet-stream`, so a public bucket serves it as a download.
-`putIfAbsent()` takes no media type and leaves it to the adapter.
+`putIfAbsent()` stores it by the same rule on the first write; a reuse writes
+nothing, so the object keeps the type it was first given.
 
 ### Public bucket
 

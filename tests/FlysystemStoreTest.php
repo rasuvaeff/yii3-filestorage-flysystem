@@ -32,8 +32,11 @@ use Rasuvaeff\Yii3Filestorage\Store\MaintenanceStoreInterface;
 use Rasuvaeff\Yii3Filestorage\Store\PubliclyReadableStoreInterface;
 use Rasuvaeff\Yii3Filestorage\Store\RangeReadableStoreInterface;
 use Rasuvaeff\Yii3Filestorage\Store\StoredObject;
+use Rasuvaeff\Yii3Filestorage\Store\StoredObjectId;
 use Rasuvaeff\Yii3Filestorage\Store\StoreUrlProviderInterface;
 use Rasuvaeff\Yii3Filestorage\Upload;
+use Rasuvaeff\Yii3FilestorageFlysystem\AdapterSemantics;
+use Rasuvaeff\Yii3FilestorageFlysystem\FlysystemContentAddressableStore;
 use Rasuvaeff\Yii3FilestorageFlysystem\FlysystemStore;
 use Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support\FixedPathGenerator;
 use Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support\Fixtures;
@@ -118,7 +121,7 @@ final class FlysystemStoreTest
         Assert::true($this->filesystem->fileExists($result->relativePath));
         Assert::same($this->filesystem->read($result->relativePath), 'hello');
         // an object store addresses by key, and the key is the path
-        Assert::same($result->externalId, $result->relativePath);
+        Assert::null($result->externalId, 'the path is all there is');
     }
 
     /**
@@ -634,8 +637,12 @@ final class FlysystemStoreTest
             $store = new FlysystemStore('flysystem', $filesystem, Fixtures::factory());
 
             $store->write(Fixtures::upload('hello'), 'g', new FixedPathGenerator('g/a/original.png'), $type);
+            // The same rule for a deduplicated object: it had no type at all,
+            // and a bucket then served whatever the adapter guessed.
+            (new FlysystemContentAddressableStore($store, semantics: AdapterSemantics::guaranteed()))
+                ->putIfAbsent(Fixtures::upload('hello'), new StoredObjectId('sha/ab/cd/x/original'), $type);
 
-            Assert::same($configs, [$expected]);
+            Assert::same($configs, [$expected, $expected]);
         }
     }
 
