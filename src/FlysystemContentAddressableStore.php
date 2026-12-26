@@ -110,6 +110,7 @@ final readonly class FlysystemContentAddressableStore implements
     public function putIfAbsent(
         Upload $upload,
         StoredObjectId $object,
+        ?string $mediaType = null,
         int $maxBytes = 0,
     ): StoreResult {
         $path = $object->relativePath;
@@ -160,12 +161,17 @@ final readonly class FlysystemContentAddressableStore implements
                 return new StoreResult(
                     relativePath: $path,
                     size: $existing,
-                    externalId: $path,
                     created: false,
                 );
             }
 
-            $this->filesystem->writeStream($path, StreamWrapper::wrap($upload->stream()));
+            // The first writer's type stays with the object: a key is the
+            // content, so a reuse above writes nothing.
+            $this->filesystem->writeStream(
+                $path,
+                StreamWrapper::wrap($upload->stream()),
+                $this->store->writeConfig($mediaType),
+            );
             $written = max(0, $this->filesystem->fileSize($path));
         } catch (FilesystemException $e) {
             throw new StoreException("Could not write \"{$path}\" to store \"{$this->name()}\"", 0, $e);
@@ -181,7 +187,7 @@ final readonly class FlysystemContentAddressableStore implements
             );
         }
 
-        return new StoreResult(relativePath: $path, size: $written, externalId: $path);
+        return new StoreResult(relativePath: $path, size: $written);
     }
 
     /**

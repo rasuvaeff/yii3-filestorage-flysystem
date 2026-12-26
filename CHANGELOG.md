@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.6.0 — 2026-12-26
+
+The last release with breaking changes before 1.0, together with core 0.11.
+
+- **Changed:** `putIfAbsent()` takes the media type and stores it as the object's `ContentType` by the rule of `write()`. Until now a deduplicated object got whatever the adapter guessed from its key. Objects already stored keep their type.
+- **Changed:** `StoreResult::$externalId` is null. It repeated the path, and core now defines the field as the backend's own identifier. Rows already saved keep the old value.
+- The grammar of a media type is core's `Mime\WellFormedMediaType`; the copy in this package is gone.
+- Adapted to `PathGeneratorInterface::generate()` and `LayoutCompatibility::assertPaths()` of core 0.11.
+
 ## 0.5.1 — 2026-12-26
 
 - **Fixed:** a key core's paths never have — a backslash in the name, for one, which any other writer of the bucket can create — ended `gc --orphans` on every run with an `InvalidArgumentException`, and made the directory it lay in impossible to quarantine. The inventory and the quarantine pass over it now; it stays where it is.

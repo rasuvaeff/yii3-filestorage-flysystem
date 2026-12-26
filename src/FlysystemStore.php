@@ -20,6 +20,7 @@ use Rasuvaeff\Yii3Filestorage\Exception\StoreException;
 use Rasuvaeff\Yii3Filestorage\Exception\UploadSizeException;
 use Rasuvaeff\Yii3Filestorage\File;
 use Rasuvaeff\Yii3Filestorage\Mime\ActiveMediaTypes;
+use Rasuvaeff\Yii3Filestorage\Mime\WellFormedMediaType;
 use Rasuvaeff\Yii3Filestorage\Path\PathGeneratorInterface;
 use Rasuvaeff\Yii3Filestorage\Policy\DeliveryOptions;
 use Rasuvaeff\Yii3Filestorage\Store\Layout\DirectoryLayout;
@@ -36,7 +37,6 @@ use Rasuvaeff\Yii3Filestorage\Upload;
 use Rasuvaeff\Yii3FilestorageFlysystem\Listing\Continuation;
 use Rasuvaeff\Yii3FilestorageFlysystem\Stream\StreamWrapper;
 use Rasuvaeff\Yii3FilestorageFlysystem\Url\TemporaryUrlOptionsInterface;
-use Rasuvaeff\Yii3FilestorageFlysystem\Url\WellFormedMediaType;
 
 /**
  * Objects in anything Flysystem can address: S3, GCS, Azure, FTP, a ZIP file.
@@ -242,7 +242,7 @@ final readonly class FlysystemStore implements
         ?string $mediaType = null,
         int $maxBytes = 0,
     ): StoreResult {
-        $object = new StoredObjectId($pathGenerator->generate($groupName, $upload, $mediaType));
+        $object = new StoredObjectId($pathGenerator->generate($groupName, $mediaType));
         $path = $object->relativePath;
 
         if ($this->isQuarantined($path)) {
@@ -282,7 +282,7 @@ final readonly class FlysystemStore implements
             );
         }
 
-        return new StoreResult(relativePath: $path, size: max(0, $written), externalId: $path);
+        return new StoreResult(relativePath: $path, size: max(0, $written));
     }
 
     /**
@@ -1001,8 +1001,10 @@ final readonly class FlysystemStore implements
      * extension an application deliberately mapped back.
      *
      * @return array<string, string>
+     *
+     * @internal Shared with {@see FlysystemContentAddressableStore}.
      */
-    private function writeConfig(?string $mediaType): array
+    public function writeConfig(?string $mediaType): array
     {
         // Whole or not at all: a malformed type (CR/LF included) is left to
         // the adapter's default rather than stripped into another token

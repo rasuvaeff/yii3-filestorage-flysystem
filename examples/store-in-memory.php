@@ -28,7 +28,6 @@ $result = $store->write(
 
 echo "stored at {$result->relativePath}\n";
 echo "  size       {$result->size} bytes\n";
-echo "  externalId {$result->externalId}\n";
 
 // A File is what the rest of the package passes around. In an application the
 // facade builds it and the repository stores it; here it is by hand.

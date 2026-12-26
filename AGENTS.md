@@ -196,13 +196,13 @@ unassigned variable, which is also null.
   repeats core's `DeliveryOptions` rule with core's configured `ActiveMediaTypes`
   (required constructor argument, autowired from core's binding — never a
   default list, never a second param; never bind `ActiveMediaTypes::class`
-  here). A type that fails RFC 9110 grammar (`Url\WellFormedMediaType`)
-  is `application/octet-stream` + `attachment`, and `write()` stores no
+  here). A type that fails RFC 9110 grammar (core's
+  `Mime\WellFormedMediaType`) arrives as an opaque download, and `write()` stores no
   `ContentType` for it — never strip CR/LF, it glues tokens (pass 2 N4). `write()` passes
   the detected type as S3 `ContentType` — never a scriptable one: core keys
   those `.bin` so a public bucket serves them as octet-stream, and storing
-  `image/svg+xml` would undo that (core review 1.0 B5). `putIfAbsent()` has no
-  media type.
+  `image/svg+xml` would undo that (core review 1.0 B5). `putIfAbsent()` goes
+  through the same `writeConfig()`.
 - **`publicBucket` is a statement, not a capability switch.** Both stores
   implement core's `PubliclyReadableStoreInterface` for every adapter and answer
   the flag (the CA store answers for the store it wraps) — that is a result, as
