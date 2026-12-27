@@ -17,14 +17,14 @@ rather than claimed as interfaces.
 > Using an AI coding assistant? [llms.txt](llms.txt) contains a compact API reference you can share with the model.
 > Projects using the [llm/skills](https://github.com/roxblnfk/skills) Composer plugin also get this package's agent skill synced into `.agents/skills/` automatically on install.
 
-**Status: `0.x`.** The API may still change while the web package is built
-against it.
+**Stable: SemVer from 1.0.** What is marked `@api` changes incompatibly only in a
+major version.
 
 ## Requirements
 
 - PHP 8.3 – 8.6
 - `league/flysystem` ^3.35.3 (v2 is not supported)
-- `rasuvaeff/yii3-filestorage` ^0.11
+- `rasuvaeff/yii3-filestorage` ^1.0
 - A PSR-17 implementation, and a Flysystem adapter of your choice
 
 ## Installation
