@@ -7,9 +7,6 @@ namespace Rasuvaeff\Yii3FilestorageFlysystem;
 use DateTimeImmutable;
 use Generator;
 use InvalidArgumentException;
-use Iterator;
-use League\Flysystem\Config;
-use League\Flysystem\FileAttributes;
 use League\Flysystem\FilesystemException;
 use League\Flysystem\FilesystemOperator;
 use League\Flysystem\Visibility;
@@ -29,12 +26,12 @@ use Rasuvaeff\Yii3Filestorage\Store\Layout\ObjectSet;
 use Rasuvaeff\Yii3Filestorage\Store\MaintenanceStoreInterface;
 use Rasuvaeff\Yii3Filestorage\Store\PubliclyReadableStoreInterface;
 use Rasuvaeff\Yii3Filestorage\Store\QuarantinedObject;
-use Rasuvaeff\Yii3Filestorage\Store\StoredObject;
 use Rasuvaeff\Yii3Filestorage\Store\StoredObjectId;
 use Rasuvaeff\Yii3Filestorage\Store\StoreResult;
 use Rasuvaeff\Yii3Filestorage\Store\StoreUrlProviderInterface;
 use Rasuvaeff\Yii3Filestorage\Upload;
-use Rasuvaeff\Yii3FilestorageFlysystem\Listing\Continuation;
+use Rasuvaeff\Yii3FilestorageFlysystem\Listing\ObjectInventory;
+use Rasuvaeff\Yii3FilestorageFlysystem\Listing\Pages;
 use Rasuvaeff\Yii3FilestorageFlysystem\Stream\StreamWrapper;
 use Rasuvaeff\Yii3FilestorageFlysystem\Url\TemporaryUrlOptionsInterface;
 
@@ -97,11 +94,9 @@ final readonly class FlysystemStore implements
 
     private ObjectLayoutInterface $layout;
 
-    /** @var Continuation<StoredObject> */
-    private Continuation $objectsListing;
+    private ObjectInventory $inventory;
 
-    /** @var Continuation<QuarantinedObject> */
-    private Continuation $quarantineListing;
+    private PrefixQuarantine $quarantine;
 
     /**
      * @param TemporaryUrlOptionsInterface|null $temporaryUrlOptions Absent means
@@ -157,12 +152,20 @@ final readonly class FlysystemStore implements
         $this->name = $name;
         $this->quarantinePrefix = $quarantinePrefix;
         $this->layout = $layout ?? new DirectoryLayout();
-        /** @var Continuation<StoredObject> $objectsListing */
-        $objectsListing = new Continuation();
-        $this->objectsListing = $objectsListing;
-        /** @var Continuation<QuarantinedObject> $quarantineListing */
-        $quarantineListing = new Continuation();
-        $this->quarantineListing = $quarantineListing;
+        $pages = new Pages(name: $name, ordered: $orderedListing);
+        $this->inventory = new ObjectInventory(
+            name: $name,
+            filesystem: $filesystem,
+            pages: $pages,
+            quarantinePrefix: $quarantinePrefix,
+        );
+        $this->quarantine = new PrefixQuarantine(
+            name: $name,
+            filesystem: $filesystem,
+            inventory: $this->inventory,
+            pages: $pages,
+            prefix: $quarantinePrefix,
+        );
     }
 
     /**
@@ -213,9 +216,7 @@ final readonly class FlysystemStore implements
      */
     public function isQuarantined(string $relativePath): bool
     {
-        return $this->quarantinePrefix !== null
-            && ($relativePath === $this->quarantinePrefix
-                || str_starts_with($relativePath, $this->quarantinePrefix . '/'));
+        return $this->inventory->isQuarantined($relativePath);
     }
 
     #[Override]
@@ -315,7 +316,7 @@ final readonly class FlysystemStore implements
 
         try {
             if (!$set->isTree()) {
-                foreach ($this->members($set) as $member) {
+                foreach ($this->inventory->members($set) as $member) {
                     $this->filesystem->delete($member);
                 }
             } elseif ($set->path === $file->relativePath) {
@@ -490,13 +491,7 @@ final readonly class FlysystemStore implements
         ?string $afterPath = null,
         int $limit = 1000,
     ): iterable {
-        return $this->page(
-            $this->objectsListing,
-            $afterPath,
-            $limit,
-            fn(?string $after): Iterator => $this->inventory($after),
-            "Could not list store \"{$this->name}\"",
-        );
+        return $this->inventory->objects($afterPath, $limit);
     }
 
     private function deleteObject(StoredObjectId $object): void
@@ -532,41 +527,7 @@ final readonly class FlysystemStore implements
     #[Override]
     public function quarantine(ObjectSet $objects, DateTimeImmutable $now): ?QuarantinedObject
     {
-        $quarantine = $this->requireQuarantine();
-
-        try {
-            $members = $this->members($objects);
-        } catch (FilesystemException $e) {
-            throw new StoreException("Could not list \"{$objects->path}\" in store \"{$this->name}\"", 0, $e);
-        }
-
-        $token = QuarantinedObject::newToken($now);
-        $moved = [];
-
-        foreach ($members as $member) {
-            try {
-                $this->filesystem->move(
-                    $member,
-                    $quarantine . '/' . $token . '/' . $member,
-                    [Config::OPTION_VISIBILITY => Visibility::PRIVATE],
-                );
-            } catch (FilesystemException $e) {
-                if ($this->vanished($member)) {
-                    continue;
-                }
-
-                throw new StoreException(
-                    "Could not quarantine \"{$member}\" in store \"{$this->name}\""
-                    . $this->rollBack($quarantine . '/' . $token, $moved, $member),
-                    0,
-                    $e,
-                );
-            }
-
-            $moved[] = new StoredObjectId($member);
-        }
-
-        return $moved === [] ? null : new QuarantinedObject($token, $moved);
+        return $this->quarantine->quarantine($objects, $now);
     }
 
     /**
@@ -583,48 +544,13 @@ final readonly class FlysystemStore implements
     #[Override]
     public function restore(QuarantinedObject $entry): void
     {
-        $base = $this->requireQuarantine() . '/' . $entry->token;
-
-        foreach ($entry->objects as $object) {
-            $target = $object->relativePath;
-            if ($this->isQuarantined($target)) {
-                throw new StoreException(
-                    "Cannot restore \"{$target}\" into the quarantine of store \"{$this->name}\"",
-                );
-            }
-
-            $held = $base . '/' . $target;
-
-            try {
-                if (!$this->filesystem->fileExists($held) || $this->filesystem->fileExists($target)) {
-                    continue;
-                }
-
-                $this->filesystem->move($held, $target, [Config::OPTION_RETAIN_VISIBILITY => false]);
-            } catch (FilesystemException $e) {
-                throw new StoreException(
-                    "Could not restore \"{$target}\" in store \"{$this->name}\"",
-                    0,
-                    $e,
-                );
-            }
-        }
-
-        $this->purge($entry);
+        $this->quarantine->restore($entry);
     }
 
     #[Override]
     public function purge(QuarantinedObject $entry): void
     {
-        try {
-            $this->filesystem->deleteDirectory($this->requireQuarantine() . '/' . $entry->token);
-        } catch (FilesystemException $e) {
-            throw new StoreException(
-                "Could not purge quarantine entry \"{$entry->token}\" of store \"{$this->name}\"",
-                0,
-                $e,
-            );
-        }
+        $this->quarantine->purge($entry);
     }
 
     /**
@@ -639,15 +565,7 @@ final readonly class FlysystemStore implements
         ?string $afterToken = null,
         int $limit = 1000,
     ): iterable {
-        $quarantine = $this->requireQuarantine();
-
-        return $this->page(
-            $this->quarantineListing,
-            $afterToken,
-            $limit,
-            fn(?string $after): Iterator => $this->quarantineEntries($quarantine, $after),
-            "Could not list the quarantine of store \"{$this->name}\"",
-        );
+        return $this->quarantine->quarantined($afterToken, $limit);
     }
 
     /**
@@ -658,333 +576,7 @@ final readonly class FlysystemStore implements
     #[Override]
     public function quarantineProblem(): ?string
     {
-        if ($this->quarantinePrefix !== null) {
-            return null;
-        }
-
-        return "Store \"{$this->name}\" has no quarantine prefix, so filestorage:gc cannot delete from it. "
-            . 'Pass quarantinePrefix: a private prefix such as ".quarantine", excluded from any public read policy';
-    }
-
-    /**
-     * Where a listing of this entry resumes. A concrete union, not the
-     * template of page(): psalm 7.0 (the prefer-lowest job) does not narrow a
-     * template by instanceof.
-     *
-     * @return non-empty-string
-     */
-    private function cursorKey(StoredObject|QuarantinedObject $entry): string
-    {
-        return $entry instanceof StoredObject ? $entry->id->relativePath : $entry->token;
-    }
-
-    /**
-     * Serves one page from a listing, continuing the parked one when the
-     * cursor is where it stopped.
-     *
-     * The listing is driven by hand — `valid()`, `current()`, `next()` —
-     * because a generator cannot be rewound, and a `foreach` would try.
-     *
-     * @template T of StoredObject|QuarantinedObject
-     *
-     * @param Continuation<T> $continuation
-     * @param \Closure(?string): Iterator<int, T> $start
-     *
-     * @return Generator<int, T>
-     *
-     * @throws StoreException
-     */
-    private function page(
-        Continuation $continuation,
-        ?string $after,
-        int $limit,
-        \Closure $start,
-        string $failure,
-    ): Generator {
-        try {
-            $entries = $continuation->resume($after) ?? $start($after);
-            $yielded = 0;
-
-            while ($entries->valid()) {
-                $entry = $entries->current();
-                \assert($entry !== null);
-                $key = $this->cursorKey($entry);
-                $continuation->park($entries, $key);
-
-                yield $entry;
-
-                if (++$yielded >= $limit) {
-                    return;
-                }
-
-                if ($continuation->holds($entries)) {
-                    $entries->next();
-                } else {
-                    // Another page of this store took or replaced the parked
-                    // listing while this one was suspended. Sharing one
-                    // iterator would make each skip the other's entries.
-                    $entries = $start($key);
-                }
-            }
-            // An exhausted listing stays parked: the caller's next page, from
-            // this page's last key, answers "nothing more" without listing
-            // the store again, and is then forgotten.
-        } catch (FilesystemException $e) {
-            $continuation->clear();
-
-            throw new StoreException($failure, 0, $e);
-        } catch (StoreException $e) {
-            $continuation->clear();
-
-            throw $e;
-        }
-    }
-
-    /**
-     * Every object after the cursor, in `strcmp` order.
-     *
-     * @return Generator<int, StoredObject, mixed, void>
-     *
-     * @throws FilesystemException
-     * @throws StoreException
-     */
-    private function inventory(?string $after): Generator
-    {
-        $listing = $this->filesystem->listContents('', true);
-
-        if ($this->orderedListing) {
-            $previous = null;
-            foreach ($listing as $attributes) {
-                if (!$attributes instanceof FileAttributes) {
-                    continue;
-                }
-
-                $path = $attributes->path();
-                $this->assertAscending($previous, $path);
-                $previous = $path;
-
-                if ($this->listable($path) && ($after === null || strcmp($path, $after) > 0)) {
-                    yield $this->storedObject($path, $attributes->lastModified(), $attributes->fileSize());
-                }
-            }
-
-            return;
-        }
-
-        // Not sortByPath(): that keeps whole FileAttributes objects. A path,
-        // a timestamp and a size are all a page needs.
-        /** @var list<array{string, int|null, int|null}> $entries */
-        $entries = [];
-        foreach ($listing as $attributes) {
-            if (!$attributes instanceof FileAttributes) {
-                continue;
-            }
-
-            $path = $attributes->path();
-            if ($this->listable($path) && ($after === null || strcmp($path, $after) > 0)) {
-                $entries[] = [$path, $attributes->lastModified(), $attributes->fileSize()];
-            }
-        }
-        unset($listing);
-
-        usort(
-            $entries,
-            /**
-             * @param array{string, int|null, int|null} $a
-             * @param array{string, int|null, int|null} $b
-             */
-            static fn(array $a, array $b): int => strcmp($a[0], $b[0]),
-        );
-
-        foreach ($entries as [$path, $modified, $size]) {
-            yield $this->storedObject($path, $modified, $size);
-        }
-    }
-
-    /**
-     * Every quarantine entry after the cursor, in token order, skipping
-     * entries already emptied.
-     *
-     * @return Generator<int, QuarantinedObject, mixed, void>
-     *
-     * @throws FilesystemException
-     * @throws StoreException
-     */
-    private function quarantineEntries(string $quarantine, ?string $after): Generator
-    {
-        $tokens = $this->quarantineTokens($quarantine, $after);
-        if (!$this->orderedListing) {
-            $tokens = iterator_to_array($tokens, preserve_keys: false);
-            sort($tokens, SORT_STRING);
-        }
-
-        foreach ($tokens as $token) {
-            $base = $quarantine . '/' . $token . '/';
-            $objects = [];
-            foreach ($this->filesystem->listContents($base, true) as $attributes) {
-                if ($attributes instanceof FileAttributes) {
-                    $objects[] = new StoredObjectId(substr($attributes->path(), \strlen($base)));
-                }
-            }
-
-            if ($objects !== []) {
-                yield new QuarantinedObject($token, $objects);
-            }
-        }
-    }
-
-    /**
-     * The entry tokens after the cursor, as the adapter lists them — streamed,
-     * so under `orderedListing` the quarantine pass holds no token list in
-     * memory either (review 1.0 pass 2, N14).
-     *
-     * @return Generator<int, string, mixed, void>
-     *
-     * @throws FilesystemException
-     * @throws StoreException
-     */
-    private function quarantineTokens(string $quarantine, ?string $after): Generator
-    {
-        $previous = null;
-        foreach ($this->filesystem->listContents($quarantine, false) as $attributes) {
-            if (!$attributes->isDir()) {
-                continue;
-            }
-
-            // DirectoryAttributes trims slashes itself, so an adapter that
-            // reports `prefix/token/` still yields the bare token.
-            $token = substr($attributes->path(), \strlen($quarantine) + 1);
-            if ($this->orderedListing) {
-                $this->assertAscending($previous, $token);
-                $previous = $token;
-            }
-
-            if (QuarantinedObject::isToken($token) && ($after === null || strcmp($token, $after) > 0)) {
-                yield $token;
-            }
-        }
-    }
-
-    /**
-     * @throws StoreException
-     */
-    private function assertAscending(?string $previous, string $current): void
-    {
-        if ($previous !== null && strcmp($current, $previous) <= 0) {
-            throw new StoreException(
-                "Store \"{$this->name}\" was declared with orderedListing, but its adapter does not list in strcmp "
-                . "order: \"{$current}\" after \"{$previous}\". Paging on would skip objects; construct the store "
-                . 'without orderedListing',
-            );
-        }
-    }
-
-    /**
-     * Neither the quarantine nor a hidden path (a segment starting with `.`),
-     * nor a key this store could not have written.
-     */
-    private function listable(string $path): bool
-    {
-        return !$this->isQuarantined($path)
-            && !str_starts_with($path, '.')
-            && !str_contains($path, '/.')
-            && $this->isAddressable($path);
-    }
-
-    /**
-     * Whether a key can be the path of an object at all. A bucket takes names
-     * core's paths never have — a backslash, for one — and whoever wrote them,
-     * it was not this store. Listing one used to throw from the middle of the
-     * walk and end `gc --orphans` on every run.
-     */
-    private function isAddressable(string $path): bool
-    {
-        try {
-            new StoredObjectId($path);
-        } catch (InvalidArgumentException) {
-            return false;
-        }
-
-        return true;
-    }
-
-    /**
-     * Both come with the listing (S3's ListObjectsV2 carries LastModified and
-     * Size), so this costs no request per object. An adapter that leaves the
-     * timestamp out gets null, and the orphan sweep never deletes an undated
-     * object.
-     */
-    private function storedObject(string $path, ?int $modified, ?int $size): StoredObject
-    {
-        return new StoredObject(
-            id: new StoredObjectId($path),
-            lastModified: $modified === null ? null : new DateTimeImmutable('@' . $modified),
-            size: $size,
-        );
-    }
-
-    /**
-     * Puts already moved members back after a failed quarantine.
-     *
-     * @param list<StoredObjectId> $moved
-     * @param string $failed The member whose move failed. On S3 a move is a
-     *        copy and a delete, so a failed delete leaves a copy of it in
-     *        the entry while the original stays in place.
-     *
-     * @return string Appended to the failure message: what moved back, what
-     *         could not, and what else the entry still holds.
-     */
-    private function rollBack(string $entry, array $moved, string $failed): string
-    {
-        $stuck = [];
-        foreach ($moved as $object) {
-            $target = $object->relativePath;
-
-            try {
-                if ($this->filesystem->fileExists($target)) {
-                    $stuck[] = $target;
-
-                    continue;
-                }
-
-                $this->filesystem->move(
-                    $entry . '/' . $target,
-                    $target,
-                    [Config::OPTION_RETAIN_VISIBILITY => false],
-                );
-            } catch (FilesystemException) {
-                $stuck[] = $target;
-            }
-        }
-
-        if ($stuck !== []) {
-            // The entry stays, and the message names everything in it
-            // (review 1.0 pass 2, N12).
-            try {
-                $copy = $this->filesystem->fileExists($entry . '/' . $failed);
-            } catch (FilesystemException) {
-                $copy = false;
-            }
-
-            return '; left in the quarantine, restored by gc while a row references them: ' . implode(', ', $stuck)
-                . ($copy ? "; the entry also holds a copy of {$failed}, whose original is in place" : '');
-        }
-
-        try {
-            // A partial copy of the failed member goes with it.
-            $this->filesystem->deleteDirectory($entry);
-        } catch (FilesystemException) {
-            // Empty after the moves back; quarantined() skips an empty entry.
-        }
-
-        if ($moved === []) {
-            return '; nothing was moved';
-        }
-
-        return '; moved back: ' . implode(', ', array_map(
-            static fn(StoredObjectId $object): string => $object->relativePath,
-            $moved,
-        ));
+        return $this->quarantine->problem();
     }
 
     /**
@@ -1016,71 +608,6 @@ final readonly class FlysystemStore implements
         }
 
         return ['ContentType' => $mediaType];
-    }
-
-    /**
-     * The files a set describes, by relative path.
-     *
-     * @return list<non-empty-string>
-     *
-     * @throws FilesystemException
-     */
-    private function members(ObjectSet $set): array
-    {
-        $members = [];
-
-        if ($set->isTree()) {
-            if ($this->filesystem->fileExists($set->path)) {
-                return [$set->path];
-            }
-
-            foreach ($this->filesystem->listContents($set->path, true) as $attributes) {
-                if (
-                    $attributes instanceof FileAttributes
-                    && !$this->isQuarantined($attributes->path())
-                    && $this->isAddressable($attributes->path())
-                ) {
-                    $members[] = (new StoredObjectId($attributes->path()))->relativePath;
-                }
-            }
-        } else {
-            foreach ($this->filesystem->listContents($set->directory() ?? '', false) as $attributes) {
-                if ($attributes instanceof FileAttributes && $set->contains($attributes->path())) {
-                    $members[] = (new StoredObjectId($attributes->path()))->relativePath;
-                }
-            }
-        }
-
-        return $members;
-    }
-
-    /**
-     * Whether a member whose move failed is simply gone. A probe that fails
-     * in turn means the store could not be reached, which is not "gone".
-     */
-    private function vanished(string $path): bool
-    {
-        try {
-            return !$this->filesystem->fileExists($path);
-        } catch (FilesystemException) {
-            return false;
-        }
-    }
-
-    /**
-     * @return non-empty-string
-     *
-     * @throws StoreException
-     */
-    private function requireQuarantine(): string
-    {
-        if ($this->quarantinePrefix === null) {
-            throw new StoreException(
-                "Store \"{$this->name}\" has no quarantine prefix configured, so it cannot quarantine objects",
-            );
-        }
-
-        return $this->quarantinePrefix;
     }
 
     /**

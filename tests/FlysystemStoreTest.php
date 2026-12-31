@@ -38,6 +38,9 @@ use Rasuvaeff\Yii3Filestorage\Upload;
 use Rasuvaeff\Yii3FilestorageFlysystem\AdapterSemantics;
 use Rasuvaeff\Yii3FilestorageFlysystem\FlysystemContentAddressableStore;
 use Rasuvaeff\Yii3FilestorageFlysystem\FlysystemStore;
+use Rasuvaeff\Yii3FilestorageFlysystem\Listing\ObjectInventory;
+use Rasuvaeff\Yii3FilestorageFlysystem\Listing\Pages;
+use Rasuvaeff\Yii3FilestorageFlysystem\PrefixQuarantine;
 use Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support\FixedPathGenerator;
 use Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support\Fixtures;
 use Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support\UnsizedStream;
@@ -53,6 +56,9 @@ use function Rasuvaeff\Understudy\when;
 
 #[Test]
 #[Covers(FlysystemStore::class)]
+#[Covers(ObjectInventory::class)]
+#[Covers(Pages::class)]
+#[Covers(PrefixQuarantine::class)]
 final class FlysystemStoreTest
 {
     private Filesystem $filesystem;
