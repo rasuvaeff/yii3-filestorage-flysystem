@@ -16,6 +16,9 @@ use Rasuvaeff\Yii3Filestorage\Store\Layout\DirectoryLayout;
 use Rasuvaeff\Yii3Filestorage\Store\Layout\FlatSiblingLayout;
 use Rasuvaeff\Yii3Filestorage\Store\StoredObject;
 use Rasuvaeff\Yii3FilestorageFlysystem\FlysystemStore;
+use Rasuvaeff\Yii3FilestorageFlysystem\Listing\ObjectInventory;
+use Rasuvaeff\Yii3FilestorageFlysystem\Listing\Pages;
+use Rasuvaeff\Yii3FilestorageFlysystem\PrefixQuarantine;
 use Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support\Fixtures;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -30,6 +33,9 @@ use function Rasuvaeff\Understudy\when;
  */
 #[Test]
 #[Covers(FlysystemStore::class)]
+#[Covers(ObjectInventory::class)]
+#[Covers(Pages::class)]
+#[Covers(PrefixQuarantine::class)]
 final class FlysystemStoreLayoutTest
 {
     private Filesystem $filesystem;

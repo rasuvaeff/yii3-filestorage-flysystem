@@ -156,6 +156,13 @@ unassigned variable, which is also null.
   contract, not a bug: no caller deletes on `created`, the ledger's reservations
   decide. Do not "fix" it with S3 `If-None-Match` — Flysystem 3's S3 adapter
   drops the option, and it would hold for one adapter only (golden rule 3).
+- **`FlysystemStore` is a facade over `@internal` classes:** `Listing\ObjectInventory`
+  (what lies outside the quarantine, the members of an object set),
+  `PrefixQuarantine` and `Listing\Pages` (paging and the order check, used by
+  both). Writes, `delete()`, reads and URLs stay in the store. Each of the two
+  listings has its own `Continuation`, created once per store. A store test
+  that exercises them carries their `#[Covers]`, or their mutants count as
+  uncovered.
 - **The quarantine prefix is reserved namespace.** Its first segment starts
   with `.` or `_`, which no group or scope name can, so no generated key lies
   inside or around it. `objects()` skips it, `write()` / `putIfAbsent()` /

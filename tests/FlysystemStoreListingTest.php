@@ -14,6 +14,9 @@ use Rasuvaeff\Yii3Filestorage\Store\StoredObject;
 use Rasuvaeff\Yii3Filestorage\Store\StoredObjectId;
 use Rasuvaeff\Yii3FilestorageFlysystem\FlysystemStore;
 use Rasuvaeff\Yii3FilestorageFlysystem\Listing\Continuation;
+use Rasuvaeff\Yii3FilestorageFlysystem\Listing\ObjectInventory;
+use Rasuvaeff\Yii3FilestorageFlysystem\Listing\Pages;
+use Rasuvaeff\Yii3FilestorageFlysystem\PrefixQuarantine;
 use Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support\CountingAdapter;
 use Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support\Fixtures;
 use Testo\Assert;
@@ -29,6 +32,9 @@ use Testo\Test;
  */
 #[Test]
 #[Covers(FlysystemStore::class)]
+#[Covers(ObjectInventory::class)]
+#[Covers(Pages::class)]
+#[Covers(PrefixQuarantine::class)]
 #[Covers(Continuation::class)]
 final class FlysystemStoreListingTest
 {

@@ -17,6 +17,9 @@ use League\Flysystem\Filesystem;
 use Rasuvaeff\Yii3Filestorage\Store\Layout\ObjectSet;
 use Rasuvaeff\Yii3Filestorage\Store\StoredObjectId;
 use Rasuvaeff\Yii3FilestorageFlysystem\FlysystemStore;
+use Rasuvaeff\Yii3FilestorageFlysystem\Listing\ObjectInventory;
+use Rasuvaeff\Yii3FilestorageFlysystem\Listing\Pages;
+use Rasuvaeff\Yii3FilestorageFlysystem\PrefixQuarantine;
 use Rasuvaeff\Yii3FilestorageFlysystem\Tests\Support\Fixtures;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -32,6 +35,9 @@ use Testo\Test;
  */
 #[Test]
 #[Covers(FlysystemStore::class)]
+#[Covers(ObjectInventory::class)]
+#[Covers(Pages::class)]
+#[Covers(PrefixQuarantine::class)]
 final class S3QuarantineAclTest
 {
     /** @var list<array{string, array<string, mixed>}> */
